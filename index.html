@@ -1405,6 +1405,10 @@
           <span class="nav-icon" aria-hidden="true">▤</span>
           <span>Rincian Transaksi</span>
         </button>
+        <button class="nav-link" type="button" data-page="resi-search" onclick="showResiSearch()">
+          <span class="nav-icon" aria-hidden="true">⌕</span>
+          <span>Pencarian Nomor Resi</span>
+        </button>
         <button class="nav-link" id="uploadNavButton" type="button" data-page="upload" onclick="showCsvUpload()">
           <span class="nav-icon" aria-hidden="true">↑</span>
           <span>Upload File CSV</span>
@@ -1679,6 +1683,47 @@
           </div>
         </div>
 
+        <section class="container v35-animate" id="resiSearchView" hidden>
+          <form class="filter-card" id="resiSearchForm" onsubmit="searchResi(event)">
+            <div class="form-group grow">
+              <label for="resiSearchInput">Nomor Resi</label>
+              <input id="resiSearchInput" type="search" placeholder="Masukkan nomor resi lengkap" autocomplete="off" required />
+            </div>
+            <button class="btn btn-primary" id="resiSearchButton" type="submit">Cari Resi</button>
+          </form>
+
+          <p class="monthly-report-message" id="resiSearchStatus" role="status" aria-live="polite">
+            Pencarian tidak terpengaruh filter tanggal atau petugas di Dashboard.
+          </p>
+
+          <div class="table-card">
+            <div class="table-top">
+              <h2 style="font-size: 1.05rem;">Hasil Pencarian Nomor Resi</h2>
+              <span style="font-size: 0.82rem; color: var(--muted);" id="resiSearchCount">0 transaksi</span>
+            </div>
+            <div class="table-responsive">
+              <table class="monthly-table">
+                <thead>
+                  <tr>
+                    <th>No Resi</th>
+                    <th>Tgl Transaksi</th>
+                    <th>Layanan</th>
+                    <th>Jenis</th>
+                    <th>Pengirim</th>
+                    <th>Penerima</th>
+                    <th>Kota Tujuan</th>
+                    <th class="number">Berat (Kg)</th>
+                    <th class="number">Total Bea</th>
+                  </tr>
+                </thead>
+                <tbody id="resiSearchRows">
+                  <tr><td colspan="9" class="center">Masukkan nomor resi untuk memulai pencarian.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
         <section class="container v35-animate" id="csvUploadView" hidden>
           <div class="upload-card">
             <h2>Upload data transaksi ke Database</h2>
@@ -1788,6 +1833,7 @@
     let monthlyDetailData = [];
     let monthlyDetailRequestId = 0;
     let jsonpRequestId = 0;
+    let resiSearchRequestId = 0;
     let activeCsvUploadRequestId = null;
     let activeLoginRequestId = null;
     let rekapRefreshTimer = null;
@@ -2190,9 +2236,11 @@
     function showMonthlyReport() {
       document.getElementById('dashboardView').hidden = true;
       document.getElementById('csvUploadView').hidden = true;
+      document.getElementById('resiSearchView').hidden = true;
       document.getElementById('monthlyReportView').hidden = false;
       document.getElementById('transactionDetailsPage').hidden = true;
       document.getElementById('monthlySummaryPage').hidden = false;
+      document.getElementById('refreshDashboardButton').hidden = true;
       setActivePage('monthly', 'Laporan Bulanan');
       window.scrollTo(0, 0);
 
@@ -2206,9 +2254,11 @@
     function showTransactionDetails() {
       document.getElementById('dashboardView').hidden = true;
       document.getElementById('csvUploadView').hidden = true;
+      document.getElementById('resiSearchView').hidden = true;
       document.getElementById('monthlyReportView').hidden = false;
       document.getElementById('monthlySummaryPage').hidden = true;
       document.getElementById('transactionDetailsPage').hidden = false;
+      document.getElementById('refreshDashboardButton').hidden = true;
       setActivePage('details', 'Rincian Transaksi');
       window.scrollTo(0, 0);
       if (monthlyOptionsLoaded) {
@@ -2237,9 +2287,95 @@
     function showDashboard() {
       document.getElementById('monthlyReportView').hidden = true;
       document.getElementById('csvUploadView').hidden = true;
+      document.getElementById('resiSearchView').hidden = true;
       document.getElementById('dashboardView').hidden = false;
+      document.getElementById('refreshDashboardButton').hidden = false;
       setActivePage('dashboard', 'Dashboard');
       window.scrollTo(0, 0);
+    }
+
+    function showResiSearch() {
+      document.getElementById('dashboardView').hidden = true;
+      document.getElementById('monthlyReportView').hidden = true;
+      document.getElementById('csvUploadView').hidden = true;
+      document.getElementById('resiSearchView').hidden = false;
+      document.getElementById('refreshDashboardButton').hidden = true;
+      setActivePage('resi-search', 'Pencarian Nomor Resi');
+      window.scrollTo(0, 0);
+      document.getElementById('resiSearchInput').focus();
+    }
+
+    async function searchResi(event) {
+      event.preventDefault();
+      const noResi = document.getElementById('resiSearchInput').value.trim();
+      const button = document.getElementById('resiSearchButton');
+      const status = document.getElementById('resiSearchStatus');
+      const count = document.getElementById('resiSearchCount');
+      const tbody = document.getElementById('resiSearchRows');
+      if (!noResi) {
+        status.textContent = 'Masukkan nomor resi yang ingin dicari.';
+        return;
+      }
+
+      const requestId = ++resiSearchRequestId;
+      button.disabled = true;
+      button.textContent = 'Mencari...';
+      status.classList.remove('error');
+      status.textContent = 'Mencari nomor resi di database...';
+      count.textContent = 'Mencari...';
+      tbody.replaceChildren();
+
+      try {
+        const result = await callDashboardApi('search_resi', { noResi }, 60000);
+        if (requestId !== resiSearchRequestId) return;
+        if (!Array.isArray(result.data)) {
+          throw new Error('Format hasil pencarian dari server tidak valid.');
+        }
+
+        count.textContent = `${formatAngka(result.data.length)} transaksi`;
+        if (!result.data.length) {
+          const row = tbody.insertRow();
+          const cell = row.insertCell();
+          cell.colSpan = 9;
+          cell.className = 'center';
+          cell.textContent = 'Nomor resi tidak ditemukan pada data yang dapat diakses akun ini.';
+          status.textContent = `Tidak ditemukan: ${noResi}`;
+          return;
+        }
+
+        result.data.forEach(transaction => {
+          const row = tbody.insertRow();
+          const values = [
+            transaction.noResi,
+            formatTanggalDisplay(transaction.tglKirim),
+            transaction.layanan,
+            transaction.jenis,
+            transaction.pengirim,
+            transaction.penerima,
+            transaction.kotaTujuan,
+            `${formatAngka(transaction.berat, 2)} Kg`,
+            formatRupiah(transaction.totalBea)
+          ];
+          values.forEach((value, index) => {
+            const cell = row.insertCell();
+            cell.textContent = value === null || value === undefined || value === ''
+              ? '-'
+              : String(value);
+            if (index >= 7) cell.className = 'number';
+          });
+        });
+        status.textContent = `Ditemukan ${formatAngka(result.data.length)} transaksi untuk resi ${noResi}.`;
+      } catch (error) {
+        if (requestId !== resiSearchRequestId) return;
+        count.textContent = 'Pencarian gagal';
+        status.textContent = `Gagal mencari nomor resi: ${error.message}`;
+        status.classList.add('error');
+      } finally {
+        if (requestId === resiSearchRequestId) {
+          button.disabled = false;
+          button.textContent = 'Cari Resi';
+        }
+      }
     }
 
     function scheduleRekapRefresh() {
@@ -2263,7 +2399,9 @@
     function showCsvUpload() {
       document.getElementById('dashboardView').hidden = true;
       document.getElementById('monthlyReportView').hidden = true;
+      document.getElementById('resiSearchView').hidden = true;
       document.getElementById('csvUploadView').hidden = false;
+      document.getElementById('refreshDashboardButton').hidden = true;
       setActivePage('upload', 'Upload File CSV');
       window.scrollTo(0, 0);
     }
@@ -2734,7 +2872,11 @@
         allRekapData = (result.data || []).filter(isCurrentUserRecord);
         populatePetugasOptions(allRekapData);
         renderDashboard();
-        if (!serviceMonthlyData.length && !serviceMonthlyLoading) {
+        if (!serviceMonthlyData.length) {
+          if (serviceMonthlyLoading) {
+            serviceMonthlyRequestId++;
+            serviceMonthlyLoading = false;
+          }
           loadServiceMonthlyData(requestId);
         }
 
@@ -2970,9 +3112,7 @@
       if (loading) {
         loading.hidden = serviceMonthlyData.length === 12 && serviceMonthlyData.every(Boolean);
         if (!loading.hidden) {
-          const loaded = serviceMonthlyData.filter(Boolean).length;
-          loading.querySelector('span').textContent =
-            `Memuat data bulanan... ${loaded}/12 bulan selesai`;
+          loading.querySelector('span').textContent = 'Memuat ringkasan transaksi tahunan...';
         }
       }
     }
@@ -3012,6 +3152,44 @@
       });
     }
 
+    async function loadServiceMonthlyDataFallback(requestId, monthlyRequestId, loading, summary) {
+      const monthData = Array(12).fill(null);
+      let nextIndex = 0;
+      let firstError = null;
+      const worker = async () => {
+        while (nextIndex < 12 && !firstError &&
+               requestId === rekapRequestId && monthlyRequestId === serviceMonthlyRequestId) {
+          const index = nextIndex++;
+          const month = index + 1;
+          const start = `${SERVICE_COMPARISON_YEAR}-${String(month).padStart(2, '0')}-01`;
+          const endDate = new Date(SERVICE_COMPARISON_YEAR, month, 0);
+          const end = `${SERVICE_COMPARISON_YEAR}-${String(month).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}`;
+          try {
+            const result = await callDashboardApi('rekap', {
+              tanggalDari: start,
+              tanggalSampai: end
+            }, 60000);
+            if (requestId !== rekapRequestId || monthlyRequestId !== serviceMonthlyRequestId) return;
+            if (!Array.isArray(result.data)) {
+              throw new Error(`Format data bulan ${month} dari server tidak valid.`);
+            }
+            monthData[index] = result.data;
+            const loaded = monthData.filter(Array.isArray).length;
+            summary.textContent = `Memuat perbandingan Januari–Desember 2026 (${loaded}/12)...`;
+            if (loading) loading.querySelector('span').textContent =
+              `Memuat data bulanan melalui jalur kompatibilitas... ${loaded}/12`;
+          } catch (error) {
+            firstError = error;
+          }
+        }
+      };
+
+      await Promise.all(Array.from({ length: 4 }, worker));
+      if (requestId !== rekapRequestId || monthlyRequestId !== serviceMonthlyRequestId) return null;
+      if (firstError) throw firstError;
+      return monthData;
+    }
+
     async function loadServiceMonthlyData(requestId) {
       if (serviceMonthlyLoading) return;
       serviceMonthlyLoading = true;
@@ -3021,63 +3199,74 @@
       serviceMonthlyData = Array(12).fill(null);
       if (loading) {
         loading.hidden = false;
-        loading.querySelector('span').textContent = 'Memuat data bulanan... 0/12 bulan selesai';
+        loading.querySelector('span').textContent = 'Memuat ringkasan transaksi tahunan...';
       }
-      summary.textContent = 'Memuat perbandingan Januari–Desember 2026 (0/12)...';
+      summary.textContent = 'Memuat perbandingan Januari–Desember 2026...';
       renderServiceMonthlyChart(document.getElementById('serviceMonthlyChart').getContext('2d'));
 
       try {
-        const monthNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
-        let nextIndex = 0;
-        const worker = async () => {
-          while (nextIndex < 12) {
-            const index = nextIndex++;
-            const month = index + 1;
-            const start = `${SERVICE_COMPARISON_YEAR}-${String(month).padStart(2, '0')}-01`;
-            const endDate = new Date(SERVICE_COMPARISON_YEAR, month, 0);
-            const end = `${SERVICE_COMPARISON_YEAR}-${String(month).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}`;
-            try {
-              const result = await callDashboardApi('rekap', {
-                tanggalDari: start,
-                tanggalSampai: end
-              }, 60000);
-              if (requestId !== rekapRequestId || monthlyRequestId !== serviceMonthlyRequestId) return;
-              serviceMonthlyData[index] = result.data || [];
-              const loaded = serviceMonthlyData.filter(Boolean).length;
-              summary.textContent = `Memuat perbandingan Januari–Desember 2026 (${loaded}/12)...`;
-              if (loading) loading.querySelector('span').textContent = `${monthNames[index]} selesai — memuat ${loaded}/12 bulan`;
-              populateServiceOptions();
-              renderServiceMonthlyChart(document.getElementById('serviceMonthlyChart').getContext('2d'));
-            } catch (monthError) {
-              console.warn(`Gagal memuat ${monthNames[index]}:`, monthError);
-              serviceMonthlyData[index] = [];
-            }
+        let monthlyData;
+        let usedFallback = false;
+        try {
+          const result = await callDashboardApi('rekap_layanan_bulanan', {
+            tahun: SERVICE_COMPARISON_YEAR
+          }, 60000);
+          if (!Array.isArray(result.data) || result.data.length !== 12 ||
+              !result.data.every(Array.isArray)) {
+            throw new Error('Format data perbandingan bulanan dari server tidak valid.');
           }
-        };
-        await Promise.all(Array.from({ length: 4 }, worker));
+          monthlyData = result.data;
+        } catch (optimizedError) {
+          if (requestId !== rekapRequestId || monthlyRequestId !== serviceMonthlyRequestId) return;
+          console.warn('Endpoint ringkasan layanan gagal; mencoba pemuatan kompatibilitas.', optimizedError);
+          usedFallback = true;
+          summary.textContent = 'Mencoba memuat data bulanan dengan jalur kompatibilitas...';
+          if (loading) loading.querySelector('span').textContent =
+            'Mencoba jalur kompatibilitas...';
+          monthlyData = await loadServiceMonthlyDataFallback(
+            requestId,
+            monthlyRequestId,
+            loading,
+            summary
+          );
+          if (!monthlyData) return;
+        }
         if (requestId !== rekapRequestId || monthlyRequestId !== serviceMonthlyRequestId) return;
-        summary.textContent = 'Perbandingan transaksi layanan Januari–Desember 2026 siap';
+        serviceMonthlyData = monthlyData;
+        populateServiceOptions();
+        renderServiceMonthlyChart(document.getElementById('serviceMonthlyChart').getContext('2d'));
+        summary.textContent = usedFallback
+          ? 'Perbandingan transaksi layanan Januari–Desember 2026 siap (jalur kompatibilitas)'
+          : 'Perbandingan transaksi layanan Januari–Desember 2026 siap';
         if (loading) loading.hidden = true;
       } catch (error) {
         if (requestId !== rekapRequestId || monthlyRequestId !== serviceMonthlyRequestId) return;
         summary.textContent = `Gagal memuat perbandingan layanan 2026: ${error.message}`;
         if (loading) loading.hidden = true;
       } finally {
-        serviceMonthlyLoading = false;
+        if (monthlyRequestId === serviceMonthlyRequestId) serviceMonthlyLoading = false;
       }
     }
 
     function populatePetugasOptions(data) {
       const select = document.getElementById('searchPetugas');
       const selectedNipNik = select.value;
+      const selectedOption = select.selectedOptions[0];
       const petugasByNipNik = new Map();
 
       data.forEach(emp => {
         const nipNik = String(emp.nipNik || '').trim();
-        if (nipNik && !petugasByNipNik.has(nipNik)) {
+        if (nipNik) {
           petugasByNipNik.set(nipNik, String(emp.namaPetugas || 'Tanpa Nama').trim());
         }
       });
+      if (selectedNipNik && !petugasByNipNik.has(selectedNipNik) && selectedOption) {
+        petugasByNipNik.set(
+          selectedNipNik,
+          selectedOption.dataset.namaPetugas ||
+            selectedOption.textContent.replace(/ — [^—]*$/, '').trim()
+        );
+      }
 
       const petugas = Array.from(petugasByNipNik, ([nipNik, namaPetugas]) => ({
         nipNik,
@@ -3091,13 +3280,12 @@
       petugas.forEach(emp => {
         const option = document.createElement('option');
         option.value = emp.nipNik;
+        option.dataset.namaPetugas = emp.namaPetugas;
         option.textContent = `${formatNamaPetugas(emp.namaPetugas)} — ${emp.nipNik}`;
         select.appendChild(option);
       });
 
-      if (petugasByNipNik.has(selectedNipNik)) {
-        select.value = selectedNipNik;
-      }
+      select.value = selectedNipNik;
     }
 
     function renderDashboard() {
